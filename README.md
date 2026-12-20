@@ -15,9 +15,10 @@ Two mutually validating implementations:
 
 ## Instantiation details fixed by this implementation
 
-The paper leaves the concrete 2n-bit hash open ("for instance POLYVAL over
-GF(2^256)"). This implementation defines the normative instantiation,
-mirroring the HCTR2 reference conventions (ePrint 2021/1441):
+The paper leaves the concrete 2n-bit hash open: its security theorem holds
+for any ε-uniform-AXU hash family. This implementation defines the
+normative instantiation, mirroring the HCTR2 reference conventions
+(ePrint 2021/1441):
 
 * **POLYVAL256** — a polynomial hash over GF(2²⁵⁶) extending the recurrence
   used by POLYVAL in [RFC 8452](https://www.rfc-editor.org/rfc/rfc8452.html#section-3),
