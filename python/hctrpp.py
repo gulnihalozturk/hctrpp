@@ -7,10 +7,11 @@
 # Details the paper leaves open are fixed here, mirroring the HCTR2
 # reference conventions (Crowley-Huckleberry-Biggers, ePrint 2021/1441):
 #
-#   * n = 128 (AES-128); the 2n-bit AXU hash is POLYVAL256: the RFC 8452
-#     POLYVAL construction lifted to GF(2^256) with the reciprocal of the
-#     Rijndael-256/GHASH-256 field polynomial, P(x) = x^256 + x^254 + x^251
-#     + x^246 + 1 (irreducible, being the reversal of x^256+x^10+x^5+x^2+1).
+#   * n = 128 (AES-128); the 2n-bit hash is POLYVAL256, a 256-bit
+#     extension of the POLYVAL recurrence in RFC 8452. Its field polynomial
+#     P(x) = x^256 + x^254 + x^251 + x^246 + 1 is the reciprocal of
+#     x^256 + x^10 + x^5 + x^2 + 1, the minimum-weight irreducible
+#     polynomial listed by Seroussi in HPL-98-135.
 #     Field elements are 256-bit strings, little-endian (bit i <-> x^i).
 #     POLYVAL256(h, M1..Ml): S_j = (S_{j-1} xor M_j) * h * x^-256, S_0 = 0.
 #   * H_h(T, M) uses the HCTR2 input encoding with 32-byte blocks:
@@ -21,6 +22,11 @@
 #     enter via XOR (J_i = J xor bin128(i), r_i = r xor bin128(i)), as in XCTR.
 #   * For a 2n-bit string s, MSB_n(s) = s[0:16] and LSB_n(s) = s[16:32]
 #     (leading half / trailing half), matching P1 = MSB_n(P).
+#
+# The byte-oriented API accepts messages of at least 16 bytes; the stated
+# security theorem covers messages of at least 32 bytes for AES-128.
+# For interoperability with the C length encoder, use tweaks shorter than
+# 2^60 bytes. This interoperability limit is not checked here.
 #
 # Requires: pycryptodomex (Cryptodome.Cipher.AES).
 

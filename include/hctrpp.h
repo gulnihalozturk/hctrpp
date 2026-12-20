@@ -36,7 +36,11 @@ int hctrpp_init(hctrpp_ctx *ctx, const uint8_t key[16]);
 
 /*
  * Length-preserving tweakable encryption/decryption.
- * in/out may alias only if equal. len >= 16 bytes; tweak_len arbitrary.
+ * in/out may alias only if equal. The API accepts len >= 16 bytes;
+ * the stated security theorem covers len >= 32 bytes for AES-128.
+ * Tweaks have variable byte lengths. The caller must ensure
+ * tweak_len < 2^60 bytes to avoid overflow in the length encoding;
+ * this upper bound is not checked by the API.
  * Returns 0 on success, <0 on invalid input.
  */
 int hctrpp_encrypt(const hctrpp_ctx *ctx, const uint8_t *pt, size_t len,

@@ -18,9 +18,10 @@
 
 /* ------------------------------------------------------------ GF(2^256) --
  * Field: GF(2^256) mod P(x) = x^256 + x^254 + x^251 + x^246 + 1
- * (the reciprocal of the Rijndael-256/GHASH-256 polynomial, hence
- * irreducible). Elements are 256-bit little-endian strings (bit i <-> x^i),
- * kept as gf256 { lo = bits 0..127, hi = bits 128..255 }.
+ * (the reciprocal of x^256 + x^10 + x^5 + x^2 + 1, the minimum-weight
+ * irreducible polynomial listed by Seroussi in HPL-98-135).
+ * Elements are 256-bit little-endian strings (bit i <-> x^i), kept as
+ * gf256 { lo = bits 0..127, hi = bits 128..255 }.
  */
 
 /* 128x128 -> 256 carry-less multiply (schoolbook, 4x PCLMUL). */
@@ -51,8 +52,8 @@ static inline void clmul256(gf256 a, gf256 b, gf256 *lo, gf256 *hi)
     hi->hi = z3;
 }
 
-/* 256x256 -> 256 Montgomery product a*b*x^-256 mod P: the POLYVAL dot
- * operation of RFC 8452 lifted to GF(2^256). This is what the reciprocal
+/* 256x256 -> 256 Montgomery product a*b*x^-256 mod P: a 256-bit analogue
+ * of the POLYVAL dot operation in RFC 8452. This is what the reciprocal
  * polynomial buys: 1 == x^256 + C*x^192 (mod P) with C = x^62 + x^59 + x^54,
  * so a low 64-bit word t of the product folds upward as
  *     t -> t*x^256 ^ (t*C)*x^192
@@ -81,6 +82,7 @@ static inline gf256 gf256_mont(gf256 a, gf256 b)
     return u;
 }
 
+/* Selected at compile time; this implementation has no runtime CPU dispatch. */
 #if defined(__VAES__) && defined(__VPCLMULQDQ__) && defined(__AVX512BW__)
 #define HCTRPP_VAES 1
 /* Four independent GF(2^256) multiplications, one per 128-bit zmm lane;
@@ -257,8 +259,10 @@ static inline __m128i aes_dec_one(__m128i x, const __m128i rk[11])
 /* --------------------------------------------------------------- hash H --
  * H_h(T, M) = POLYVAL256(h, bin256(2|T| + 2 [+1]) || pad(T) || M') where
  * M' = M if |M| is a multiple of 32 bytes, else pad(M || 0x01).
- * gf256_mont(s, h) = s*h*x^-256 is exactly the RFC 8452 dot operation, so
- * one call per 32-byte block with the raw key h.
+ * gf256_mont(s, h) = s*h*x^-256 is the 256-bit analogue of the RFC 8452
+ * dot operation; one call processes each 32-byte block with the raw key h.
+ * The caller must supply tlen < 2^60 bytes so that the 64-bit length
+ * calculation matches the reference encoding; this limit is not checked.
  */
 static inline gf256 hash_absorb(gf256 s, gf256 hp, const uint8_t *p)
 {

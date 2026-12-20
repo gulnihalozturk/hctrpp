@@ -1,14 +1,18 @@
 /*
- * BBB accordion-mode benchmark: HCTR++ vs BBB-DDD-AES vs PHCTR+ (HCTR+ with
+ * Wide-block encryption benchmark: HCTR++ vs BBB-DDD-AES vs PHCTR+ (HCTR+ with
  * PHash) vs CHCTR2 vs HCTR2-TwKD.
  *
  * Methodology follows the HCTR_PLUS benchmark (Ghosh): for each data point,
  * take NSAMP=16 samples, each sample timing NRUNS=128 consecutive calls
  * after WARM=1024 cache-warming calls, feed one output byte back into the
- * input between calls to prevent hoisting, and report the median sample.
- * Cycles are full 64-bit rdtsc counts; CPB = median / (NRUNS * msg_len).
- * Samples taken while the core's SMT sibling was busy are retaken (see
- * smt_sibling_idle).
+ * input between calls to prevent hoisting, and select the upper median.
+ * Encryption uses the minimum of the medians from three full passes.
+ * Timings are 64-bit RDTSC differences: TSC ticks, not boosted core cycles.
+ * The existing CPB output denotes median / (NRUNS * msg_len), in TSC
+ * ticks per byte. Only encryption throughput is timed; decryption is
+ * checked for correctness. Thread affinity and explicit serialization of
+ * RDTSC reads are not set here. The store-throughput probe is a contention
+ * heuristic with bounded waits and retries (see smt_sibling_idle).
  *
  * - HCTR++:      this repository (include/hctrpp.h), 16-byte tweak
  * - BBB-DDD-AES: Intel reference, performance variant (vendor/), 12-byte
@@ -16,7 +20,7 @@
  * - PHCTR+:      linked from ../HCTR_PLUS (Deoxys-BC based), 16-byte tweak
  * - CHCTR2, HCTR2-TwKD: linked from ../CHCTR-HCTR2TwKD (ePrint 2026/085)
  *                through bench/chctr_glue.h, 16-byte tweak (126-bit for
- *                TwKD), each with AES-128 (key-size-matched variant) and
+ *                TwKD), each with AES-128 (benchmark adaptation) and
  *                AES-256 (as specified)
  *
  * MIT license.
@@ -45,20 +49,16 @@ static int cmp_u64(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
-/* SMT guard.  Another process running on the measuring core's sibling
- * hyperthread slows store-heavy code by up to ~1.6x (BBB-DDD-AES at 512
- * bytes: 2.0 -> 3.3 cpb) without taking cycles from this thread, and such
- * phases last seconds, so neither the median nor the best-of-passes
- * rejects them.  A 4 KiB store burst runs about 2x slower in that state.
- * Each sample starts once the burst runs within 25% of its fastest
- * observed time and is retaken (up to SMT_RETRIES times) if it no longer
- * does when the sample ends.  Waits are bounded; a sibling that stays busy
- * through SMT_GIVEUP consecutive waits switches the guard off.  The
- * reference is relative, so a sibling that is busy for the whole run
- * (including calibration) goes undetected; the printed baseline then reads
- * about twice its idle value. */
+/* SMT guard: a relative store-throughput heuristic for contention.
+ * A 4 KiB store burst is compared with its fastest observed time.
+ * The guard waits for a result within 25% of that baseline and retries
+ * a sample if the final probe is slower. Waits and retries are bounded:
+ * after SMT_RETRIES retries the sample is accepted, and SMT_GIVEUP
+ * consecutive wait timeouts disable the guard. This does not establish
+ * that the sibling is idle; persistent contention during calibration
+ * and measurement can become part of the baseline. */
 #define SMT_RETRIES 8
-#define SMT_WAIT_TICKS (1ull << 31)   /* ~0.5 s at 4-5 GHz */
+#define SMT_WAIT_TICKS (1ull << 31)   /* ~0.5 s at a 4-5 GHz TSC rate */
 #define SMT_GIVEUP 8
 
 static uint8_t ALIGN128 smt_buf[4096];
@@ -87,7 +87,7 @@ static int smt_sibling_idle(void)
     return best * 4 <= smt_idle_ticks * 5;
 }
 
-/* Spread the baseline over ~1 s so it sees an idle-sibling moment */
+/* Sample the baseline over time to improve the chance of a low-contention probe. */
 static void smt_calibrate(void)
 {
     for (int i = 0; i < 1000; i++) {
@@ -250,10 +250,10 @@ int main(void)
     bench_twkd_setkey(tw128, key, 16);
     bench_twkd_setkey(tw256, key, 32);
 
-    /* ---- encryption cycles per byte ----
+    /* ---- encryption TSC ticks per byte ----
      * Three full passes over (size x cipher); per cell keep the best
-     * (minimum) of the per-pass medians, which suppresses transient
-     * scheduler/frequency interference between measurements. */
+     * (minimum) of the per-pass upper medians to reduce the influence
+     * of transient interference between measurements. */
     static double cpb[8][NCIPHERS];
     for (size_t s = 0; s < nsizes; s++)
         for (int c = 0; c < NCIPHERS; c++)
